@@ -1,0 +1,20 @@
+apiVersion: v2
+name: opsguardian
+description: Enterprise-grade Self-Healing Autonomous SRE Platform powered by Motia
+type: application
+version: 1.0.0
+appVersion: "1.0.0"
+keywords:
+  - sre
+  - autonomous
+  - self-healing
+  - motia
+  - observability
+maintainers:
+  - name: OpsGuardian Team
+    email: ops@opsguardian.io
+home: https://github.com/yourusername/opsguardian
+sources:
+  - https://github.com/yourusername/opsguardian
+icon: https://motia.dev/logo.png
+

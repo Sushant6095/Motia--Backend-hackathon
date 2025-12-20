@@ -1,0 +1,169 @@
+# ============================================
+# OpsGuardian Helm Chart Values
+# ============================================
+
+# Replica count for high availability
+replicaCount: 2
+
+# Docker image configuration
+image:
+  repository: ghcr.io/yourusername/opsguardian
+  pullPolicy: IfNotPresent
+  tag: "latest"
+
+imagePullSecrets: []
+nameOverride: ""
+fullnameOverride: ""
+
+# Service account
+serviceAccount:
+  create: true
+  annotations: {}
+  name: ""
+
+# Pod annotations
+podAnnotations:
+  prometheus.io/scrape: "true"
+  prometheus.io/port: "8080"
+  prometheus.io/path: "/metrics"
+
+# Pod security context
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 1001
+  fsGroup: 1001
+
+# Container security context
+securityContext:
+  allowPrivilegeEscalation: false
+  capabilities:
+    drop:
+      - ALL
+  readOnlyRootFilesystem: false
+
+# Service configuration
+service:
+  type: ClusterIP
+  port: 8080
+  targetPort: 8080
+  annotations: {}
+
+# Ingress configuration
+ingress:
+  enabled: true
+  className: "nginx"
+  annotations:
+    cert-manager.io/cluster-issuer: "letsencrypt-prod"
+    nginx.ingress.kubernetes.io/ssl-redirect: "true"
+  hosts:
+    - host: opsguardian.yourdomain.com
+      paths:
+        - path: /
+          pathType: Prefix
+  tls:
+    - secretName: opsguardian-tls
+      hosts:
+        - opsguardian.yourdomain.com
+
+# Resource limits and requests
+resources:
+  limits:
+    cpu: 1000m
+    memory: 1Gi
+  requests:
+    cpu: 500m
+    memory: 512Mi
+
+# Autoscaling
+autoscaling:
+  enabled: true
+  minReplicas: 2
+  maxReplicas: 10
+  targetCPUUtilizationPercentage: 70
+  targetMemoryUtilizationPercentage: 80
+
+# Node selector
+nodeSelector: {}
+
+# Tolerations
+tolerations: []
+
+# Affinity rules
+affinity:
+  podAntiAffinity:
+    preferredDuringSchedulingIgnoredDuringExecution:
+      - weight: 100
+        podAffinityTerm:
+          labelSelector:
+            matchExpressions:
+              - key: app.kubernetes.io/name
+                operator: In
+                values:
+                  - opsguardian
+          topologyKey: kubernetes.io/hostname
+
+# Environment variables
+env:
+  - name: NODE_ENV
+    value: "production"
+  - name: LOG_LEVEL
+    value: "info"
+  - name: MOTIA_PORT
+    value: "8080"
+
+# Redis configuration
+redis:
+  enabled: true
+  host: "redis-master"
+  port: 6379
+  password: ""
+  # If using external Redis, set enabled: false and provide connection details
+  external:
+    enabled: false
+    host: ""
+    port: 6379
+    password: ""
+
+# Kafka configuration
+kafka:
+  enabled: true
+  brokers: "kafka:9092"
+  topic: "system-logs"
+  # If using external Kafka, set enabled: false and provide connection details
+  external:
+    enabled: false
+    brokers: ""
+
+# ClickHouse configuration
+clickhouse:
+  enabled: true
+  host: "clickhouse"
+  port: 8123
+  database: "opsguardian"
+  user: "default"
+  password: ""
+  # If using external ClickHouse
+  external:
+    enabled: false
+    host: ""
+    port: 8123
+
+# Probes
+livenessProbe:
+  httpGet:
+    path: /health
+    port: 8080
+  initialDelaySeconds: 30
+  periodSeconds: 10
+  timeoutSeconds: 3
+  failureThreshold: 3
+
+readinessProbe:
+  httpGet:
+    path: /health
+    port: 8080
+  initialDelaySeconds: 10
+  periodSeconds: 5
+  timeoutSeconds: 3
+  failureThreshold: 3
+
