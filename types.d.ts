@@ -8,17 +8,25 @@ import { EventHandler, ApiRouteHandler, ApiResponse, MotiaStream, CronHandler } 
 
 declare module 'motia' {
   interface FlowContextStateStreams {
-    
+    'dashboard': MotiaStream<{ id: string; channel: 'alerts' | 'ai_status' | 'terminal'; message: string; timestamp: string; metadata?: Record<string, unknown> }>
   }
 
   interface Handlers {
+    'GetIncidents': ApiRouteHandler<Record<string, unknown>, ApiResponse<200, { incidents: Array<unknown>; total: number; cached: boolean; timestamp: string }> | ApiResponse<500, { error: string }>, never>
+    'VerifyRecovery': EventHandler<{ incidentId: string; serviceId: string; action: 'RESTART_POD' | 'CLEAR_CACHE' | 'SCALE_UP' }, never>
+    'RemediateWorkflow': EventHandler<{ incidentId: string; serviceId: string; rootCause: string; action: 'RESTART_POD' | 'CLEAR_CACHE' | 'SCALE_UP'; confidence: number }, { topic: 'verify.fix'; data: { incidentId: string; serviceId: string; action: 'RESTART_POD' | 'CLEAR_CACHE' | 'SCALE_UP' } }>
     'RemediateIncident': EventHandler<{ incidentId: string; action: string; target: string; diagnosis: string; timestamp: string }, never>
+    'AIReasoning': EventHandler<{ incidentId: string; serviceId: string; severity: 'critical' | 'warning'; detectedAt: string; metric: string; value: number }, { topic: 'remediation.plan'; data: { incidentId: string; serviceId: string; rootCause: string; action: 'RESTART_POD' | 'CLEAR_CACHE' | 'SCALE_UP'; confidence: number } }>
+    'DetectIncident': EventHandler<{ serviceId: string; metric: 'latency' | 'error_rate' | 'cpu'; value: number; timestamp: number }, { topic: 'incident.created'; data: { incidentId: string; serviceId: string; severity: 'critical' | 'warning'; detectedAt: string; metric: string; value: number } }>
     'AnalyzeIncident': EventHandler<{ incidentId: string; serviceName: string; severity: 'critical' | 'warning' | 'info'; message: string; timestamp: string }, { topic: 'fix.approved'; data: { incidentId: string; action: string; target: string; diagnosis: string; timestamp: string } }>
+    'MonitorHealth': CronHandler<{ topic: 'telemetry.collected'; data: { serviceId: string; metric: 'latency' | 'error_rate' | 'cpu'; value: number; timestamp: number } }>
     'IngestIncident': ApiRouteHandler<{ serviceName: string; severity: 'critical' | 'warning' | 'info'; message: string }, ApiResponse<202, { status: string; incidentId: string }> | ApiResponse<400, { error: string }>, { topic: 'incident.detected'; data: { incidentId: string; serviceName: string; severity: 'critical' | 'warning' | 'info'; message: string; timestamp: string } }>
     'StateAuditJob': CronHandler<{ topic: 'notification'; data: { templateId: string; email: string; templateData: Record<string, unknown> } }>
     'ProcessFoodOrder': EventHandler<{ email: string; quantity: number; petId: string }, { topic: 'notification'; data: { templateId: string; email: string; templateData: Record<string, unknown> } }>
     'Notification': EventHandler<{ templateId: string; email: string; templateData: Record<string, unknown> }, never>
     'ApiTrigger': ApiRouteHandler<{ pet: { name: string; photoUrl: string }; foodOrder?: { quantity: number } }, ApiResponse<200, { id: string; name: string; photoUrl: string }>, { topic: 'process-food-order'; data: { email: string; quantity: number; petId: string } }>
+    'KafkaIngest': EventHandler<{ logData?: unknown }, { topic: 'incident.detected'; data: { incidentId: string; serviceName: string; severity: 'critical' | 'warning' | 'info'; message: string; timestamp: string } }>
+    'AnalyticsSink': EventHandler<{ incidentId: string; serviceId: string; action?: string }, never>
   }
     
 }

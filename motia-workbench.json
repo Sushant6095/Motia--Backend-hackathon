@@ -19,5 +19,30 @@
         "y": 205
       }
     }
+  },
+  {
+    "id": "ops-guardian",
+    "config": {
+      "steps\\5-verify-recovery.step.ts": {
+        "x": 1400,
+        "y": 32
+      },
+      "steps\\4-remediate-workflow.step.ts": {
+        "x": 1050,
+        "y": 32
+      },
+      "steps\\3-ai-reasoning.step.ts": {
+        "x": 700,
+        "y": 32
+      },
+      "steps\\2-detect-incident.step.ts": {
+        "x": 350,
+        "y": 32
+      },
+      "steps\\1-monitor-health.step.ts": {
+        "x": 0,
+        "y": 0
+      }
+    }
   }
 ]
