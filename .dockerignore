@@ -1,0 +1,54 @@
+# Dependencies
+node_modules
+npm-debug.log
+yarn-error.log
+# package-lock.json  # KEEP THIS - needed for npm ci in Docker
+yarn.lock
+
+# Build artifacts
+dist
+.motia
+.mermaid
+
+# Development files
+.git
+.gitignore
+.env
+.env.local
+.env.*.local
+
+# IDE
+.vscode
+.idea
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Documentation
+*.md
+!README.md
+
+# Dashboard (frontend - separate deployment)
+src/dashboard
+
+# CI/CD
+.github
+
+# Helm charts (deployed separately)
+helm
+
+# Logs
+logs
+*.log
+
+# Test files
+test
+tests
+*.test.ts
+*.spec.ts
+coverage
+
