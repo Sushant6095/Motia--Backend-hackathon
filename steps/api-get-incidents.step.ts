@@ -35,6 +35,7 @@ export const config: ApiRouteConfig = {
 const REDIS_HOST = process.env.REDIS_HOST || 'localhost';
 const REDIS_PORT = parseInt(process.env.REDIS_PORT || '6379', 10);
 const REDIS_PASSWORD = process.env.REDIS_PASSWORD || '';
+const REDIS_TLS = process.env.REDIS_TLS === 'true';
 const CACHE_TTL_SECONDS = parseInt(process.env.CACHE_TTL_SECONDS || '10', 10);
 const CACHE_ENABLED = process.env.CACHE_ENABLED !== 'false';
 
@@ -51,9 +52,9 @@ async function initializeRedis(): Promise<boolean> {
   }
 
   try {
-    console.log(`⚡ Connecting to Redis: ${REDIS_HOST}:${REDIS_PORT}`);
+    console.log(`⚡ Connecting to Redis: ${REDIS_HOST}:${REDIS_PORT} (TLS: ${REDIS_TLS})`);
 
-    redisClient = new Redis({
+    const redisConfig: any = {
       host: REDIS_HOST,
       port: REDIS_PORT,
       password: REDIS_PASSWORD || undefined,
@@ -61,10 +62,20 @@ async function initializeRedis(): Promise<boolean> {
         if (times > 3) return null; // Stop retrying after 3 attempts
         return Math.min(times * 100, 1000);
       },
-      connectTimeout: 3000,
+      connectTimeout: 5000,
       maxRetriesPerRequest: 3,
       lazyConnect: true,
-    });
+    };
+
+    // Add TLS configuration for Aiven Dragonfly/Redis
+    if (REDIS_TLS) {
+      console.log('🔒 Enabling TLS for Redis connection');
+      redisConfig.tls = {
+        rejectUnauthorized: false, // Aiven uses self-signed certs
+      };
+    }
+
+    redisClient = new Redis(redisConfig);
 
     // Test connection with timeout
     await Promise.race([

@@ -1,15 +1,8 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { 
-  Brain, 
-  Activity, 
-  Clock, 
-  Zap, 
-  Terminal as TerminalIcon,
-  AlertTriangle,
+import {
   CheckCircle2,
-  Cpu,
-  Wifi,
-  WifiOff
+  ChevronDown,
+  ChevronUp
 } from 'lucide-react';
 import { useOpsGuardianStream } from './hooks/useMotiaStream';
 
@@ -21,11 +14,14 @@ interface Incident {
   status: 'OPEN' | 'EXECUTING' | 'RESOLVED';
   detectedAt: string;
   resolvedAt?: string;
+  metric?: string;
+  value?: number;
+  rootCause?: string;
 }
 
 interface AIStatus {
-  state: 'idle' | 'analyzing' | 'planned';
-  message: string;
+  state: 'idle' | 'analyzing' | 'executing' | 'verified';
+  incidentId?: string;
   confidence?: number;
   action?: string;
 }
@@ -41,21 +37,24 @@ interface OpsGuardianLiveProps {
   motiaBaseUrl?: string;
 }
 
-export default function OpsGuardianLive({ 
+type SystemHealth = 'healthy' | 'degraded' | 'incident';
+
+export default function OpsGuardianLive({
   useMockData = false,
   motiaBaseUrl = 'http://localhost:8080'
 }: OpsGuardianLiveProps) {
+  const [systemHealth, setSystemHealth] = useState<SystemHealth>('healthy');
+  const [lastRecoveryTime, setLastRecoveryTime] = useState<string>('—');
   const [activeIncidents, setActiveIncidents] = useState(0);
-  const [mttr, setMttr] = useState('12s');
-  const [durableWorkflows, setDurableWorkflows] = useState(0);
+  const [mttr, setMttr] = useState('—');
+  const [successRate, setSuccessRate] = useState(100);
+  const [totalResolved, setTotalResolved] = useState(0);
   const [aiStatus, setAiStatus] = useState<AIStatus>({
     state: 'idle',
-    message: 'IDLE - Monitoring systems...',
   });
-  const [terminalLogs, setTerminalLogs] = useState<TerminalLog[]>([
-    { id: '1', message: '> System initialized. Awaiting telemetry...', timestamp: new Date().toISOString() }
-  ]);
+  const [terminalLogs, setTerminalLogs] = useState<TerminalLog[]>([]);
   const [incidents, setIncidents] = useState<Incident[]>([]);
+  const [isAuditExpanded, setIsAuditExpanded] = useState(false);
   const terminalRef = useRef<HTMLDivElement>(null);
 
   // Connect to Motia streams (only if not using mock data)
@@ -78,17 +77,24 @@ export default function OpsGuardianLive({
 
     switch (latestMessage.channel) {
       case 'terminal':
-        setTerminalLogs(prev => [...prev, {
+        setTerminalLogs(prev => [...prev.slice(-4), {
           id: latestMessage.id,
           message: latestMessage.message,
           timestamp: latestMessage.timestamp
         }]);
-        
-        // Update workflow count based on terminal messages
+
         if (latestMessage.message.includes('Executing:')) {
-          setDurableWorkflows(prev => prev + 1);
-        } else if (latestMessage.message.includes('✅ Health Check Passed')) {
-          setDurableWorkflows(prev => Math.max(0, prev - 1));
+          setSystemHealth('degraded');
+          setAiStatus({ state: 'executing', incidentId: latestMessage.metadata?.incidentId });
+        } else if (latestMessage.message.includes('Health Check Passed')) {
+          setSystemHealth('healthy');
+          setAiStatus({ state: 'verified' });
+          setLastRecoveryTime('just now');
+          setTotalResolved(prev => prev + 1);
+
+          setTimeout(() => {
+            setAiStatus({ state: 'idle' });
+          }, 3000);
         }
         break;
 
@@ -96,53 +102,44 @@ export default function OpsGuardianLive({
         if (latestMessage.message.includes('analyzing')) {
           setAiStatus({
             state: 'analyzing',
-            message: latestMessage.message,
+            incidentId: latestMessage.metadata?.incidentId,
           });
         } else if (latestMessage.message.includes('Plan generated')) {
           setAiStatus({
-            state: 'planned',
-            message: latestMessage.message,
-            confidence: latestMessage.metadata?.confidence || 99,
+            state: 'analyzing',
+            incidentId: latestMessage.metadata?.incidentId,
+            confidence: Math.round((latestMessage.metadata?.confidence || 0.99) * 100),
             action: latestMessage.metadata?.action || 'RESTART_POD'
-          });
-        } else if (latestMessage.message === '') {
-          // Clear AI status
-          setAiStatus({
-            state: 'idle',
-            message: 'IDLE - Monitoring systems...',
           });
         }
         break;
 
       case 'alerts':
-        if (latestMessage.message.includes('ALERT')) {
+        if (latestMessage.message.includes('🚨')) {
           setActiveIncidents(prev => prev + 1);
-          setTerminalLogs(prev => [...prev, {
-            id: latestMessage.id,
-            message: latestMessage.message,
-            timestamp: latestMessage.timestamp
-          }]);
-          
-          // Add to incidents table if metadata provided
+          setSystemHealth('incident');
+
           if (latestMessage.metadata?.incidentId) {
             const newIncident: Incident = {
               id: latestMessage.metadata.incidentId,
               serviceId: latestMessage.metadata.serviceId || 'unknown',
-              action: 'PENDING',
+              action: 'Analyzing',
               status: 'OPEN',
               detectedAt: latestMessage.timestamp,
+              metric: latestMessage.metadata.metric,
+              value: latestMessage.metadata.value,
             };
-            setIncidents(prev => [newIncident, ...prev].slice(0, 5));
+            setIncidents(prev => [newIncident, ...prev].slice(0, 3));
           }
         } else if (latestMessage.message === '') {
-          // Clear alert after delay
           setTimeout(() => {
             setActiveIncidents(prev => Math.max(0, prev - 1));
+            if (activeIncidents <= 1) setSystemHealth('healthy');
           }, 5000);
         }
         break;
     }
-  }, [messages, useMockData]);
+  }, [messages, useMockData, activeIncidents]);
 
   // Mock data simulation (only if useMockData is true)
   useEffect(() => {
@@ -153,75 +150,82 @@ export default function OpsGuardianLive({
         // Scenario 1: Incident detected
         () => {
           const incidentId = `INC-${Date.now()}`;
+          const latency = Math.floor(Math.random() * 400) + 400;
+
           setActiveIncidents(prev => prev + 1);
-          setTerminalLogs(prev => [...prev, {
-            id: Date.now().toString(),
-            message: `⚠️  ALERT: High latency detected on payment-gateway (${Math.floor(Math.random() * 400) + 400}ms)`,
-            timestamp: new Date().toISOString()
-          }]);
-          
+          setSystemHealth('incident');
+
+          const newIncident: Incident = {
+            id: incidentId,
+            serviceId: 'payment-gateway',
+            action: 'Analyzing',
+            status: 'OPEN',
+            detectedAt: new Date().toISOString(),
+            value: latency,
+            metric: 'latency'
+          };
+          setIncidents(prev => [newIncident, ...prev].slice(0, 3));
+
           setTimeout(() => {
             setAiStatus({
               state: 'analyzing',
-              message: '🧠 AI is analyzing logs for service payment-gateway...',
+              incidentId,
             });
           }, 500);
 
           setTimeout(() => {
             setAiStatus({
-              state: 'planned',
-              message: '💡 Plan generated: Restart Pod',
+              state: 'analyzing',
+              incidentId,
               confidence: 99,
               action: 'RESTART_POD'
             });
-            setTerminalLogs(prev => [...prev, {
-              id: Date.now().toString(),
-              message: '> AI Decision: RESTART_POD (99% confidence)',
-              timestamp: new Date().toISOString()
-            }]);
           }, 2500);
 
           setTimeout(() => {
-            setDurableWorkflows(prev => prev + 1);
-            setTerminalLogs(prev => [...prev, {
+            setSystemHealth('degraded');
+            setAiStatus({ state: 'executing', incidentId });
+            setTerminalLogs(prev => [...prev.slice(-4), {
               id: Date.now().toString(),
-              message: '> Executing: kubectl rollout restart deployment/payment-gateway',
+              message: 'kubectl rollout restart deployment/payment-gateway',
               timestamp: new Date().toISOString()
             }]);
+
+            setIncidents(prev => prev.map(inc =>
+              inc.id === incidentId
+                ? { ...inc, action: 'RESTART_POD', status: 'EXECUTING' }
+                : inc
+            ));
           }, 3000);
 
           setTimeout(() => {
-            setTerminalLogs(prev => [...prev, {
+            setTerminalLogs(prev => [...prev.slice(-4), {
               id: Date.now().toString(),
-              message: '> ✅ Health Check Passed. Incident Resolved.',
+              message: 'Health check passed',
               timestamp: new Date().toISOString()
             }]);
             setActiveIncidents(prev => Math.max(0, prev - 1));
-            setDurableWorkflows(prev => Math.max(0, prev - 1));
-            setAiStatus({
-              state: 'idle',
-              message: 'IDLE - Monitoring systems...',
-            });
+            setSystemHealth('healthy');
+            setAiStatus({ state: 'verified' });
+            setLastRecoveryTime('just now');
+            setTotalResolved(prev => prev + 1);
+            setMttr('12s');
 
-            const newIncident: Incident = {
-              id: incidentId,
-              serviceId: 'payment-gateway',
-              action: 'RESTART_POD',
-              status: 'RESOLVED',
-              detectedAt: new Date().toISOString(),
-              resolvedAt: new Date().toISOString()
-            };
-            setIncidents(prev => [newIncident, ...prev].slice(0, 5));
+            setIncidents(prev => prev.map(inc =>
+              inc.id === incidentId
+                ? { ...inc, status: 'RESOLVED', resolvedAt: new Date().toISOString(), rootCause: 'Memory pressure' }
+                : inc
+            ));
+
+            setTimeout(() => {
+              setAiStatus({ state: 'idle' });
+            }, 3000);
           }, 13000);
         },
 
-        // Scenario 2: Health check log
+        // Scenario 2: Health check (silent)
         () => {
-          setTerminalLogs(prev => [...prev, {
-            id: Date.now().toString(),
-            message: `📊 Health check: payment-gateway latency ${Math.floor(Math.random() * 350) + 50}ms ✅`,
-            timestamp: new Date().toISOString()
-          }]);
+          // Do nothing - system is healthy
         }
       ];
 
@@ -234,203 +238,207 @@ export default function OpsGuardianLive({
     return () => clearInterval(interval);
   }, [useMockData]);
 
+  // Helper functions
+  const getSystemHealthMessage = () => {
+    if (systemHealth === 'healthy') {
+      return totalResolved > 0
+        ? `SYSTEM HEALTHY — ${totalResolved} service${totalResolved > 1 ? 's' : ''} auto-healed in last 5 min`
+        : 'SYSTEM HEALTHY — All services operating normally';
+    }
+    if (systemHealth === 'degraded') {
+      return `DEGRADED — Autonomous recovery in progress (${incidents[0]?.serviceId || 'service'})`;
+    }
+    return `INCIDENT ACTIVE — ${activeIncidents} incident${activeIncidents > 1 ? 's' : ''} detected`;
+  };
+
+  const getAIStateMessage = () => {
+    switch (aiStatus.state) {
+      case 'idle':
+        return 'Monitoring systems';
+      case 'analyzing':
+        return `Incident ${aiStatus.incidentId || ''}`;
+      case 'executing':
+        return 'Restarting service';
+      case 'verified':
+        return 'System recovered';
+      default:
+        return 'Monitoring systems';
+    }
+  };
+
   return (
-    <div className="min-h-screen bg-black text-green-400 font-mono p-6">
-      {/* Header */}
-      <header className="mb-8 border-b-2 border-green-500 pb-4">
-        <div className="flex items-center justify-between">
-          <h1 className="text-3xl font-bold tracking-wider">
-            OPSGUARDIAN <span className="text-cyan-400">//</span> AUTONOMOUS CONTROL PLANE
-          </h1>
-          <div className="flex items-center gap-4">
-            {/* Connection Status */}
-            <div className={`flex items-center gap-2 px-3 py-1 border rounded ${
-              useMockData
-                ? 'bg-yellow-900/30 border-yellow-500'
-                : isConnected
-                  ? 'bg-green-900/30 border-green-500'
-                  : 'bg-red-900/30 border-red-500'
+    <div className="min-h-screen bg-[#0b0e14] text-gray-300 font-sans">
+      {/* Global System Health Bar */}
+      <div className={`w-full px-6 py-4 border-b transition-colors ${
+        systemHealth === 'healthy'
+          ? 'bg-emerald-950/30 border-emerald-900/50'
+          : systemHealth === 'degraded'
+          ? 'bg-amber-950/30 border-amber-900/50'
+          : 'bg-red-950/30 border-red-900/50'
+      }`}>
+        <div className="max-w-7xl mx-auto flex items-center justify-between">
+          <div className="flex items-center gap-3">
+            <div className={`w-2 h-2 rounded-full ${
+              systemHealth === 'healthy'
+                ? 'bg-emerald-500'
+                : systemHealth === 'degraded'
+                ? 'bg-amber-500'
+                : 'bg-red-500'
+            }`}></div>
+            <span className={`text-sm font-medium ${
+              systemHealth === 'healthy'
+                ? 'text-emerald-400'
+                : systemHealth === 'degraded'
+                ? 'text-amber-400'
+                : 'text-red-400'
             }`}>
-              {useMockData ? (
-                <>
-                  <Activity className="w-4 h-4 text-yellow-400" />
-                  <span className="text-yellow-300 text-sm font-semibold">MOCK DATA</span>
-                </>
-              ) : isConnected ? (
-                <>
-                  <Wifi className="w-4 h-4 text-green-400" />
-                  <span className="text-green-300 text-sm font-semibold">LIVE STREAM</span>
-                </>
-              ) : (
-                <>
-                  <WifiOff className="w-4 h-4 text-red-400" />
-                  <span className="text-red-300 text-sm font-semibold">DISCONNECTED</span>
-                </>
-              )}
-            </div>
-
-            {/* System Status */}
-            <div className="flex items-center gap-2 px-4 py-2 bg-green-900/30 border border-green-500 rounded">
-              <div className="w-3 h-3 bg-green-400 rounded-full animate-pulse"></div>
-              <span className="text-green-300 font-semibold">SYSTEM: ONLINE</span>
-            </div>
+              {getSystemHealthMessage()}
+            </span>
           </div>
-        </div>
-      </header>
-
-      {/* Stats Cards */}
-      <div className="grid grid-cols-3 gap-6 mb-8">
-        <div className="bg-gray-900 border-2 border-cyan-500 p-6 rounded-lg shadow-lg shadow-cyan-500/20">
-          <div className="flex items-center justify-between mb-2">
-            <AlertTriangle className="w-8 h-8 text-cyan-400" />
-            <span className="text-4xl font-bold text-cyan-300">{activeIncidents}</span>
-          </div>
-          <p className="text-gray-400 text-sm uppercase tracking-wide">Active Incidents</p>
-        </div>
-
-        <div className="bg-gray-900 border-2 border-green-500 p-6 rounded-lg shadow-lg shadow-green-500/20">
-          <div className="flex items-center justify-between mb-2">
-            <Clock className="w-8 h-8 text-green-400" />
-            <span className="text-4xl font-bold text-green-300">{mttr}</span>
-          </div>
-          <p className="text-gray-400 text-sm uppercase tracking-wide">Mean Time to Recovery</p>
-        </div>
-
-        <div className="bg-gray-900 border-2 border-purple-500 p-6 rounded-lg shadow-lg shadow-purple-500/20">
-          <div className="flex items-center justify-between mb-2">
-            <Zap className="w-8 h-8 text-purple-400" />
-            <span className="text-4xl font-bold text-purple-300">{durableWorkflows}</span>
-          </div>
-          <p className="text-gray-400 text-sm uppercase tracking-wide">Durable Workflows</p>
+          <span className="text-xs text-gray-500">OpsGuardian v1.0</span>
         </div>
       </div>
 
-      {/* Main Grid */}
-      <div className="grid grid-cols-2 gap-6 mb-8">
-        {/* AI Agent Status Card */}
-        <div className="bg-gray-900 border-2 border-blue-500 rounded-lg p-6 shadow-lg shadow-blue-500/20">
-          <div className="flex items-center gap-3 mb-6 border-b border-blue-500/30 pb-3">
-            <Brain className={`w-10 h-10 ${aiStatus.state === 'analyzing' ? 'text-yellow-400 animate-pulse' : 'text-blue-400'}`} />
-            <h2 className="text-xl font-bold text-blue-300 uppercase tracking-wide">AI Agent Status</h2>
+      {/* Main Container */}
+      <div className="max-w-7xl mx-auto px-6 py-8">
+
+        {/* Executive Summary Cards */}
+        <div className="grid grid-cols-4 gap-4 mb-8">
+          <div className="bg-[#11151f] border border-white/5 rounded-lg p-5">
+            <div className="text-xs text-gray-500 mb-2">Active Incidents</div>
+            <div className={`text-3xl font-semibold ${activeIncidents > 0 ? 'text-red-400' : 'text-gray-600'}`}>
+              {activeIncidents}
+            </div>
           </div>
 
-          <div className="space-y-4">
-            <div className="flex items-center gap-3">
-              <Activity className={`w-6 h-6 ${aiStatus.state === 'idle' ? 'text-gray-500' : 'text-yellow-400 animate-pulse'}`} />
-              <span className={`text-lg font-semibold ${
-                aiStatus.state === 'idle' ? 'text-gray-400' :
-                aiStatus.state === 'analyzing' ? 'text-yellow-300 animate-pulse' :
-                'text-green-300'
-              }`}>
-                {aiStatus.state.toUpperCase()}
-              </span>
-            </div>
+          <div className="bg-[#11151f] border border-white/5 rounded-lg p-5">
+            <div className="text-xs text-gray-500 mb-2">Mean Time To Recovery</div>
+            <div className="text-3xl font-semibold text-gray-300">{mttr}</div>
+          </div>
 
-            <div className="bg-black/50 border border-blue-500/30 rounded p-4 min-h-[100px]">
-              <p className="text-blue-200 text-sm leading-relaxed">{aiStatus.message}</p>
-            </div>
+          <div className="bg-[#11151f] border border-white/5 rounded-lg p-5">
+            <div className="text-xs text-gray-500 mb-2">Automation Success Rate</div>
+            <div className="text-3xl font-semibold text-gray-300">{successRate}%</div>
+          </div>
 
-            {aiStatus.state === 'planned' && aiStatus.confidence && aiStatus.action && (
-              <div className="bg-gradient-to-r from-green-900/40 to-blue-900/40 border-2 border-green-400 rounded-lg p-6 mt-4">
-                <div className="text-center">
-                  <p className="text-gray-400 text-xs uppercase mb-2">Confidence Score</p>
-                  <p className="text-6xl font-bold text-green-300 mb-4">{aiStatus.confidence}%</p>
-                  <div className="border-t border-green-500/30 pt-4">
-                    <p className="text-gray-400 text-xs uppercase mb-2">Recommended Action</p>
-                    <p className="text-2xl font-bold text-cyan-300 tracking-wider">{aiStatus.action}</p>
-                  </div>
-                </div>
+          <div className="bg-[#11151f] border border-white/5 rounded-lg p-5">
+            <div className="text-xs text-gray-500 mb-2">Last Recovery Time</div>
+            <div className="text-3xl font-semibold text-gray-300">{lastRecoveryTime}</div>
+          </div>
+        </div>
+
+        {/* AI Agent Panel */}
+        <div className="bg-[#11151f] border border-white/5 rounded-lg p-6 mb-8">
+          <div className="text-xs text-gray-500 mb-4">AI Agent</div>
+          <div className="flex items-center justify-between">
+            <div>
+              <div className="text-lg font-medium text-gray-200 mb-1">
+                {aiStatus.state === 'idle' && 'IDLE'}
+                {aiStatus.state === 'analyzing' && 'ANALYZING'}
+                {aiStatus.state === 'executing' && 'EXECUTING'}
+                {aiStatus.state === 'verified' && 'VERIFIED'}
+              </div>
+              <div className="text-sm text-gray-500">
+                {getAIStateMessage()}
+              </div>
+            </div>
+            {aiStatus.confidence && (
+              <div className="text-right">
+                <div className="text-xs text-gray-500">Confidence</div>
+                <div className="text-lg font-medium text-gray-300">{aiStatus.confidence}%</div>
+              </div>
+            )}
+            {aiStatus.action && (
+              <div className="text-right">
+                <div className="text-xs text-gray-500">Strategy</div>
+                <div className="text-lg font-medium text-gray-300">{aiStatus.action}</div>
               </div>
             )}
           </div>
         </div>
 
-        {/* Terminal Window */}
-        <div className="bg-gray-900 border-2 border-green-500 rounded-lg overflow-hidden shadow-lg shadow-green-500/20">
-          <div className="bg-green-900/30 border-b border-green-500 px-4 py-2 flex items-center gap-2">
-            <TerminalIcon className="w-5 h-5 text-green-400" />
-            <span className="text-green-300 font-semibold uppercase tracking-wide">System Terminal</span>
-            <div className="ml-auto flex gap-2">
-              <div className="w-3 h-3 rounded-full bg-red-500"></div>
-              <div className="w-3 h-3 rounded-full bg-yellow-500"></div>
-              <div className="w-3 h-3 rounded-full bg-green-500"></div>
+        {/* Incident Timeline */}
+        <div className="mb-8">
+          <div className="text-xs text-gray-500 mb-4">Incident Timeline</div>
+          {incidents.length === 0 ? (
+            <div className="bg-[#11151f] border border-white/5 rounded-lg p-8 text-center">
+              <div className="text-sm text-gray-500">No incidents detected</div>
             </div>
-          </div>
+          ) : (
+            <div className="space-y-3">
+              {incidents.slice(0, 3).map((incident) => (
+                <div key={incident.id} className="bg-[#11151f] border border-white/5 rounded-lg p-5">
+                  <div className="flex items-start justify-between mb-3">
+                    <div className="flex-1">
+                      <div className="text-xs text-gray-500 mb-1">
+                        [{new Date(incident.detectedAt).toLocaleTimeString()}]
+                      </div>
+                      <div className="text-sm text-gray-300 mb-2">
+                        {incident.serviceId} {incident.metric} spike ({incident.value}ms)
+                      </div>
+                      {incident.rootCause && (
+                        <div className="text-xs text-gray-500 mb-1">
+                          → AI diagnosis: {incident.rootCause}
+                        </div>
+                      )}
+                      {incident.action !== 'Analyzing' && (
+                        <div className="text-xs text-gray-500 mb-1">
+                          → Action: {incident.action}
+                        </div>
+                      )}
+                      {incident.status === 'RESOLVED' && incident.resolvedAt && (
+                        <div className="text-xs text-gray-500">
+                          → Verified healthy in {Math.round((new Date(incident.resolvedAt).getTime() - new Date(incident.detectedAt).getTime()) / 1000)}s
+                        </div>
+                      )}
+                    </div>
+                    <div>
+                      {incident.status === 'RESOLVED' && (
+                        <CheckCircle2 className="w-4 h-4 text-emerald-500" />
+                      )}
+                      {incident.status === 'EXECUTING' && (
+                        <div className="w-4 h-4 border-2 border-amber-500 border-t-transparent rounded-full animate-spin"></div>
+                      )}
+                      {incident.status === 'OPEN' && (
+                        <div className="w-4 h-4 border-2 border-red-500 rounded-full"></div>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
 
-          <div
-            ref={terminalRef}
-            className="bg-black p-4 h-[400px] overflow-y-auto font-mono text-sm scrollbar-thin scrollbar-thumb-green-700 scrollbar-track-gray-900"
+        {/* Execution Audit (Collapsed by default) */}
+        <div className="bg-[#11151f] border border-white/5 rounded-lg overflow-hidden">
+          <button
+            onClick={() => setIsAuditExpanded(!isAuditExpanded)}
+            className="w-full px-5 py-3 flex items-center justify-between text-left hover:bg-white/5 transition-colors"
           >
-            {terminalLogs.map((log) => (
-              <div key={log.id} className="mb-2 text-green-400 leading-relaxed">
-                <span className="text-gray-600">[{new Date(log.timestamp).toLocaleTimeString()}]</span> {log.message}
+            <span className="text-xs text-gray-500">Execution Audit</span>
+            {isAuditExpanded ? (
+              <ChevronUp className="w-4 h-4 text-gray-500" />
+            ) : (
+              <ChevronDown className="w-4 h-4 text-gray-500" />
+            )}
+          </button>
+          {isAuditExpanded && (
+            <div className="border-t border-white/5 p-4 bg-black/30">
+              <div className="font-mono text-xs space-y-1">
+                {terminalLogs.slice(-5).map((log) => (
+                  <div key={log.id} className="text-gray-500">
+                    <span className="text-gray-700">[{new Date(log.timestamp).toLocaleTimeString()}]</span> {log.message}
+                  </div>
+                ))}
+                {terminalLogs.length === 0 && (
+                  <div className="text-gray-600">No execution logs</div>
+                )}
               </div>
-            ))}
-            <div className="text-green-400 animate-pulse">▊</div>
-          </div>
+            </div>
+          )}
         </div>
       </div>
-
-      {/* Incident History Table */}
-      <div className="bg-gray-900 border-2 border-cyan-500 rounded-lg overflow-hidden shadow-lg shadow-cyan-500/20">
-        <div className="bg-cyan-900/30 border-b border-cyan-500 px-6 py-3">
-          <h2 className="text-xl font-bold text-cyan-300 uppercase tracking-wide flex items-center gap-2">
-            <Cpu className="w-6 h-6" />
-            Incident History
-          </h2>
-        </div>
-
-        <div className="overflow-x-auto">
-          <table className="w-full">
-            <thead className="bg-black/50 border-b border-cyan-500/30">
-              <tr>
-                <th className="px-6 py-3 text-left text-xs font-semibold text-cyan-400 uppercase tracking-wider">ID</th>
-                <th className="px-6 py-3 text-left text-xs font-semibold text-cyan-400 uppercase tracking-wider">Service</th>
-                <th className="px-6 py-3 text-left text-xs font-semibold text-cyan-400 uppercase tracking-wider">Action Taken</th>
-                <th className="px-6 py-3 text-left text-xs font-semibold text-cyan-400 uppercase tracking-wider">Status</th>
-                <th className="px-6 py-3 text-left text-xs font-semibold text-cyan-400 uppercase tracking-wider">Detected At</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-gray-800">
-              {incidents.length === 0 ? (
-                <tr>
-                  <td colSpan={5} className="px-6 py-8 text-center text-gray-500 italic">
-                    No incidents recorded yet. System monitoring active...
-                  </td>
-                </tr>
-              ) : (
-                incidents.map((incident) => (
-                  <tr key={incident.id} className="hover:bg-cyan-900/10 transition-colors">
-                    <td className="px-6 py-4 text-sm text-cyan-300 font-semibold">{incident.id}</td>
-                    <td className="px-6 py-4 text-sm text-gray-300">{incident.serviceId}</td>
-                    <td className="px-6 py-4 text-sm text-purple-300 font-mono">{incident.action}</td>
-                    <td className="px-6 py-4 text-sm">
-                      <span className={`inline-flex items-center gap-1 px-3 py-1 rounded-full text-xs font-semibold ${
-                        incident.status === 'RESOLVED'
-                          ? 'bg-green-900/50 text-green-300 border border-green-500'
-                          : incident.status === 'EXECUTING'
-                          ? 'bg-yellow-900/50 text-yellow-300 border border-yellow-500'
-                          : 'bg-red-900/50 text-red-300 border border-red-500'
-                      }`}>
-                        {incident.status === 'RESOLVED' && <CheckCircle2 className="w-3 h-3" />}
-                        {incident.status}
-                      </span>
-                    </td>
-                    <td className="px-6 py-4 text-sm text-gray-400">
-                      {new Date(incident.detectedAt).toLocaleString()}
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
-      </div>
-
-      {/* Footer */}
-      <footer className="mt-8 text-center text-gray-600 text-xs">
-        <p>OPSGUARDIAN v1.0.0 | Powered by Motia Runtime | Autonomous SRE Platform</p>
-      </footer>
     </div>
   );
 }

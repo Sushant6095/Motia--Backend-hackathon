@@ -20,7 +20,8 @@ export const config: CronConfig = {
   name: 'MonitorHealth',
   type: 'cron',
   description: 'Monitors service health by polling metrics every 10 seconds',
-  cron: '*/10 * * * * *', // Every 10 seconds
+  // DISABLED: Using real Kafka logs instead of mock data
+  cron: '0 0 1 1 *', // Disabled (runs only on Jan 1st at midnight)
   emits: ['telemetry.collected'],
   flows: ['ops-guardian'],
 };

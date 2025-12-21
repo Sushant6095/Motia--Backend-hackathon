@@ -4,11 +4,14 @@
   "type": "module",
   "scripts": {
     "postinstall": "motia install",
-    "dev": "motia dev",
-    "start": "motia start",
+    "dev": "motia dev --port 8080",
+    "start": "motia start --port 8080",
     "generate-types": "motia generate-types",
     "build": "motia build",
-    "clean": "rm -rf dist node_modules python_modules .motia .mermaid"
+    "clean": "rm -rf dist node_modules python_modules .motia .mermaid",
+    "test": "vitest run",
+    "test:watch": "vitest watch",
+    "test:ui": "vitest --ui"
   },
   "keywords": [
     "motia"
@@ -30,7 +33,10 @@
   "devDependencies": {
     "@motiadev/workbench": "^0.17.9-beta.191",
     "@types/react": "^19.1.1",
+    "@vitest/ui": "^4.0.16",
+    "cross-env": "^10.1.0",
     "ts-node": "^10.9.2",
-    "typescript": "^5.7.3"
+    "typescript": "^5.7.3",
+    "vitest": "^4.0.16"
   }
 }

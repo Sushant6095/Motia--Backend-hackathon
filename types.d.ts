@@ -27,6 +27,11 @@ declare module 'motia' {
     'ProcessFoodOrder': EventHandler<{ email: string; quantity: number; petId: string }, { topic: 'notification'; data: { templateId: string; email: string; templateData: Record<string, unknown> } }>
     'Notification': EventHandler<{ templateId: string; email: string; templateData: Record<string, unknown> }, never>
     'ApiTrigger': ApiRouteHandler<{ pet: { name: string; photoUrl: string }; foodOrder?: { quantity: number } }, ApiResponse<200, { id: string; name: string; photoUrl: string }>, { topic: 'process-food-order'; data: { email: string; quantity: number; petId: string } }>
+    'GetIncidentById': ApiRouteHandler<Record<string, unknown>, ApiResponse<200, { id: string; service: string; severity?: string; status: 'OPEN' | 'EXECUTING' | 'RESOLVED'; detectedAt: string; resolvedAt?: string; action?: string; aiDecision?: { rootCause?: string; confidence?: number }; remediation?: { action?: string; executedAt?: string }; verification?: { status?: string; verifiedAt?: string } }> | ApiResponse<404, { error: string }> | ApiResponse<500, { error: string }>, never>
+    'SimulateIncident': ApiRouteHandler<{ service: string; severity: 'warning' | 'critical' }, ApiResponse<202, { status: string; incidentId: string; message: string }> | ApiResponse<400, { error: string }> | ApiResponse<403, { error: string }>, { topic: 'incident.detected'; data: { incidentId: string; serviceName: string; severity: 'critical' | 'warning' | 'info'; message: string; timestamp: string } }>
+    'StreamStatus': ApiRouteHandler<Record<string, unknown>, ApiResponse<200, { activeWorkflows: number; aiStatus: 'IDLE' | 'ANALYZING' | 'EXECUTING'; openIncidents: number; streamsAlive: boolean; timestamp: string }>, never>
+    'AnalyticsSummary': ApiRouteHandler<Record<string, unknown>, ApiResponse<200, { totalIncidents: number; resolvedIncidents: number; mttr: number; autoResolutionRate: number; source: 'clickhouse' | 'fallback'; timestamp: string }>, never>
+    'SystemHealth': ApiRouteHandler<Record<string, unknown>, ApiResponse<200, { redis: 'connected' | 'disconnected'; kafka: 'connected' | 'degraded' | 'disconnected'; clickhouse: 'connected' | 'skipped' | 'disconnected'; uptime: number; timestamp: string }>, never>
   }
     
 }

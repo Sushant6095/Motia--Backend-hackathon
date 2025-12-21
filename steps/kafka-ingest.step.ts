@@ -29,6 +29,12 @@ const KAFKA_TOPIC = process.env.KAFKA_TOPIC || 'system-logs';
 const KAFKA_GROUP_ID = process.env.KAFKA_GROUP_ID || 'opsguardian-consumer';
 const SIMULATION_MODE = process.env.KAFKA_SIMULATION_MODE === 'true';
 
+// Aiven SSL/SASL configuration
+const KAFKA_SSL = process.env.KAFKA_SSL === 'true';
+const KAFKA_SASL_MECHANISM = process.env.KAFKA_SASL_MECHANISM || 'PLAIN';
+const KAFKA_SASL_USERNAME = process.env.KAFKA_SASL_USERNAME;
+const KAFKA_SASL_PASSWORD = process.env.KAFKA_SASL_PASSWORD;
+
 let kafkaConsumer: Consumer | null = null;
 let isKafkaAvailable = false;
 let simulationInterval: NodeJS.Timeout | null = null;
@@ -39,17 +45,37 @@ let simulationInterval: NodeJS.Timeout | null = null;
 async function initializeKafka(emit: any): Promise<boolean> {
   try {
     console.log('🎡 Attempting to connect to Kafka:', KAFKA_BROKERS);
-    
-    const kafka = new Kafka({
+
+    const kafkaConfig: any = {
       clientId: 'opsguardian',
       brokers: KAFKA_BROKERS,
-      connectionTimeout: 3000,
-      requestTimeout: 5000,
+      connectionTimeout: 10000,
+      requestTimeout: 30000,
       retry: {
-        initialRetryTime: 100,
-        retries: 3,
+        initialRetryTime: 300,
+        retries: 5,
       },
-    });
+    };
+
+    // Add SSL configuration for Aiven
+    if (KAFKA_SSL) {
+      console.log('🔒 Enabling SSL/TLS for Kafka connection');
+      kafkaConfig.ssl = {
+        rejectUnauthorized: false, // Accept self-signed certificates from Aiven
+      };
+    }
+
+    // Add SASL authentication for Aiven
+    if (KAFKA_SASL_USERNAME && KAFKA_SASL_PASSWORD) {
+      console.log('🔐 Enabling SASL authentication for Kafka');
+      kafkaConfig.sasl = {
+        mechanism: KAFKA_SASL_MECHANISM as any,
+        username: KAFKA_SASL_USERNAME,
+        password: KAFKA_SASL_PASSWORD,
+      };
+    }
+
+    const kafka = new Kafka(kafkaConfig);
 
     kafkaConsumer = kafka.consumer({ 
       groupId: KAFKA_GROUP_ID,
