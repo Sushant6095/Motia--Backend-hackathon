@@ -15,7 +15,7 @@ export const config: ApiRouteConfig = {
     method: 'POST',
     description: 'Set a custom API URL to monitor',
     emits: [],
-    input: z.object({
+    bodySchema: z.object({
         url: z.string().url('Must be a valid URL'),
     }),
     responseSchema: {

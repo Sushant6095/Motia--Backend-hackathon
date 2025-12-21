@@ -1,0 +1,17 @@
+import { config } from 'motia'
+import endpointPlugin from '@motiadev/plugin-endpoint/plugin'
+import logsPlugin from '@motiadev/plugin-logs/plugin'
+import observabilityPlugin from '@motiadev/plugin-observability/plugin'
+// import statesPlugin from '@motiadev/plugin-states/plugin' // DISABLED: Requires Redis
+
+export default config({
+  // Port is set via MOTIA_PORT env var (8080)
+  // Dashboard runs on port 3000
+  plugins: [
+    observabilityPlugin,
+    // statesPlugin, // DISABLED: Requires Redis which fails on Windows
+    endpointPlugin,
+    logsPlugin,
+  ],
+  // Redis disabled to avoid Windows compatibility issues
+})
