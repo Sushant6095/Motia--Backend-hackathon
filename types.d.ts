@@ -12,7 +12,9 @@ declare module 'motia' {
   }
 
   interface Handlers {
+    'KafkaIngest': EventHandler<{ logData?: unknown }, { topic: 'incident.detected'; data: { incidentId: string; serviceName: string; severity: 'critical' | 'warning' | 'info'; message: string; timestamp: string } }>
     'GetIncidents': ApiRouteHandler<Record<string, unknown>, ApiResponse<200, { incidents: Array<unknown>; total: number; cached: boolean; timestamp: string }> | ApiResponse<500, { error: string }>, never>
+    'AnalyticsSink': EventHandler<{ incidentId: string; serviceId: string; action?: string }, never>
     'VerifyRecovery': EventHandler<{ incidentId: string; serviceId: string; action: 'RESTART_POD' | 'CLEAR_CACHE' | 'SCALE_UP' }, never>
     'RemediateWorkflow': EventHandler<{ incidentId: string; serviceId: string; rootCause: string; action: 'RESTART_POD' | 'CLEAR_CACHE' | 'SCALE_UP'; confidence: number }, { topic: 'verify.fix'; data: { incidentId: string; serviceId: string; action: 'RESTART_POD' | 'CLEAR_CACHE' | 'SCALE_UP' } }>
     'RemediateIncident': EventHandler<{ incidentId: string; action: string; target: string; diagnosis: string; timestamp: string }, never>
@@ -25,8 +27,6 @@ declare module 'motia' {
     'ProcessFoodOrder': EventHandler<{ email: string; quantity: number; petId: string }, { topic: 'notification'; data: { templateId: string; email: string; templateData: Record<string, unknown> } }>
     'Notification': EventHandler<{ templateId: string; email: string; templateData: Record<string, unknown> }, never>
     'ApiTrigger': ApiRouteHandler<{ pet: { name: string; photoUrl: string }; foodOrder?: { quantity: number } }, ApiResponse<200, { id: string; name: string; photoUrl: string }>, { topic: 'process-food-order'; data: { email: string; quantity: number; petId: string } }>
-    'KafkaIngest': EventHandler<{ logData?: unknown }, { topic: 'incident.detected'; data: { incidentId: string; serviceName: string; severity: 'critical' | 'warning' | 'info'; message: string; timestamp: string } }>
-    'AnalyticsSink': EventHandler<{ incidentId: string; serviceId: string; action?: string }, never>
   }
     
 }
