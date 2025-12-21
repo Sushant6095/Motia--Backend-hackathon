@@ -2,7 +2,11 @@ import React, { useState, useEffect, useRef } from 'react';
 import {
   CheckCircle2,
   ChevronDown,
-  ChevronUp
+  ChevronUp,
+  Zap,
+  Activity,
+  BarChart3,
+  RefreshCw
 } from 'lucide-react';
 import { useOpsGuardianStream } from './hooks/useMotiaStream';
 
@@ -55,6 +59,10 @@ export default function OpsGuardianLive({
   const [terminalLogs, setTerminalLogs] = useState<TerminalLog[]>([]);
   const [incidents, setIncidents] = useState<Incident[]>([]);
   const [isAuditExpanded, setIsAuditExpanded] = useState(false);
+  const [isControlPanelExpanded, setIsControlPanelExpanded] = useState(!useMockData);
+  const [backendHealth, setBackendHealth] = useState<any>(null);
+  const [analytics, setAnalytics] = useState<any>(null);
+  const [isLoadingAction, setIsLoadingAction] = useState(false);
   const terminalRef = useRef<HTMLDivElement>(null);
 
   // Connect to Motia streams (only if not using mock data)
@@ -238,6 +246,119 @@ export default function OpsGuardianLive({
     return () => clearInterval(interval);
   }, [useMockData]);
 
+  // API Functions for testing backend
+  const triggerIncident = async () => {
+    if (useMockData) return;
+    setIsLoadingAction(true);
+    try {
+      const response = await fetch(`${motiaBaseUrl}/simulate/incident`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          serviceId: 'payment-gateway',
+          severity: 'critical'
+        })
+      });
+      const data = await response.json();
+      console.log('✅ Incident triggered:', data);
+
+      // Show notification
+      setTerminalLogs(prev => [...prev.slice(-4), {
+        id: Date.now().toString(),
+        message: `🚨 Manually triggered incident: ${data.incidentId}`,
+        timestamp: new Date().toISOString()
+      }]);
+    } catch (error) {
+      console.error('❌ Failed to trigger incident:', error);
+    } finally {
+      setIsLoadingAction(false);
+    }
+  };
+
+  const fetchSystemHealth = async () => {
+    if (useMockData) return;
+    setIsLoadingAction(true);
+    try {
+      const response = await fetch(`${motiaBaseUrl}/system/health`);
+      const data = await response.json();
+      setBackendHealth(data);
+      console.log('✅ System health:', data);
+    } catch (error) {
+      console.error('❌ Failed to fetch system health:', error);
+      setBackendHealth({ error: 'Failed to connect to backend' });
+    } finally {
+      setIsLoadingAction(false);
+    }
+  };
+
+  const fetchAnalytics = async () => {
+    if (useMockData) return;
+    setIsLoadingAction(true);
+    try {
+      const response = await fetch(`${motiaBaseUrl}/analytics/summary`);
+      const data = await response.json();
+      setAnalytics(data);
+      console.log('✅ Analytics:', data);
+
+      // Update dashboard metrics
+      if (data.mttr) setMttr(`${Math.round(data.mttr)}s`);
+      if (data.autoResolutionRate) setSuccessRate(Math.round(data.autoResolutionRate));
+      if (data.resolvedIncidents) setTotalResolved(data.resolvedIncidents);
+    } catch (error) {
+      console.error('❌ Failed to fetch analytics:', error);
+      setAnalytics({ error: 'Failed to fetch analytics' });
+    } finally {
+      setIsLoadingAction(false);
+    }
+  };
+
+  const fetchIncidents = async () => {
+    if (useMockData) return;
+    setIsLoadingAction(true);
+    try {
+      const response = await fetch(`${motiaBaseUrl}/incidents`);
+      const data = await response.json();
+      console.log('✅ Incidents:', data);
+
+      // Update incidents list
+      if (data.incidents && Array.isArray(data.incidents)) {
+        const mappedIncidents: Incident[] = data.incidents.slice(0, 3).map((inc: any) => ({
+          id: inc.incidentId,
+          serviceId: inc.serviceId,
+          action: inc.action || 'Unknown',
+          status: inc.status,
+          detectedAt: inc.detectedAt,
+          resolvedAt: inc.resolvedAt,
+          metric: inc.metric,
+          value: inc.value,
+          rootCause: inc.rootCause
+        }));
+        setIncidents(mappedIncidents);
+      }
+    } catch (error) {
+      console.error('❌ Failed to fetch incidents:', error);
+    } finally {
+      setIsLoadingAction(false);
+    }
+  };
+
+  // Auto-fetch data on mount (if not using mock data)
+  useEffect(() => {
+    if (!useMockData) {
+      fetchSystemHealth();
+      fetchAnalytics();
+      fetchIncidents();
+
+      // Refresh every 10 seconds
+      const interval = setInterval(() => {
+        fetchAnalytics();
+        fetchIncidents();
+      }, 10000);
+
+      return () => clearInterval(interval);
+    }
+  }, [useMockData, motiaBaseUrl]);
+
   // Helper functions
   const getSystemHealthMessage = () => {
     if (systemHealth === 'healthy') {
@@ -301,6 +422,119 @@ export default function OpsGuardianLive({
 
       {/* Main Container */}
       <div className="max-w-7xl mx-auto px-6 py-8">
+
+        {/* Backend API Control Panel (only in live mode) */}
+        {!useMockData && (
+          <div className="bg-[#11151f] border border-emerald-500/20 rounded-lg overflow-hidden mb-8">
+            <button
+              onClick={() => setIsControlPanelExpanded(!isControlPanelExpanded)}
+              className="w-full px-5 py-3 flex items-center justify-between text-left hover:bg-white/5 transition-colors"
+            >
+              <div className="flex items-center gap-2">
+                <Zap className="w-4 h-4 text-emerald-500" />
+                <span className="text-sm font-medium text-emerald-400">Backend API Control Panel</span>
+                <span className="text-xs text-gray-500">(Test Real APIs)</span>
+              </div>
+              {isControlPanelExpanded ? (
+                <ChevronUp className="w-4 h-4 text-gray-500" />
+              ) : (
+                <ChevronDown className="w-4 h-4 text-gray-500" />
+              )}
+            </button>
+            {isControlPanelExpanded && (
+              <div className="border-t border-white/5 p-6 bg-black/30">
+                <div className="grid grid-cols-2 gap-4 mb-6">
+                  {/* Trigger Incident Button */}
+                  <button
+                    onClick={triggerIncident}
+                    disabled={isLoadingAction}
+                    className="flex items-center justify-center gap-2 px-4 py-3 bg-red-500/10 border border-red-500/30 rounded-lg hover:bg-red-500/20 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                  >
+                    <Zap className="w-4 h-4 text-red-400" />
+                    <span className="text-sm text-red-400 font-medium">
+                      {isLoadingAction ? 'Triggering...' : 'Trigger Incident'}
+                    </span>
+                  </button>
+
+                  {/* Fetch System Health Button */}
+                  <button
+                    onClick={fetchSystemHealth}
+                    disabled={isLoadingAction}
+                    className="flex items-center justify-center gap-2 px-4 py-3 bg-blue-500/10 border border-blue-500/30 rounded-lg hover:bg-blue-500/20 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                  >
+                    <Activity className="w-4 h-4 text-blue-400" />
+                    <span className="text-sm text-blue-400 font-medium">
+                      {isLoadingAction ? 'Checking...' : 'Check Health'}
+                    </span>
+                  </button>
+
+                  {/* Fetch Analytics Button */}
+                  <button
+                    onClick={fetchAnalytics}
+                    disabled={isLoadingAction}
+                    className="flex items-center justify-center gap-2 px-4 py-3 bg-purple-500/10 border border-purple-500/30 rounded-lg hover:bg-purple-500/20 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                  >
+                    <BarChart3 className="w-4 h-4 text-purple-400" />
+                    <span className="text-sm text-purple-400 font-medium">
+                      {isLoadingAction ? 'Loading...' : 'Fetch Analytics'}
+                    </span>
+                  </button>
+
+                  {/* Refresh Incidents Button */}
+                  <button
+                    onClick={fetchIncidents}
+                    disabled={isLoadingAction}
+                    className="flex items-center justify-center gap-2 px-4 py-3 bg-emerald-500/10 border border-emerald-500/30 rounded-lg hover:bg-emerald-500/20 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                  >
+                    <RefreshCw className="w-4 h-4 text-emerald-400" />
+                    <span className="text-sm text-emerald-400 font-medium">
+                      {isLoadingAction ? 'Refreshing...' : 'Refresh Incidents'}
+                    </span>
+                  </button>
+                </div>
+
+                {/* Backend Health Status */}
+                {backendHealth && (
+                  <div className="bg-black/50 border border-white/5 rounded-lg p-4 mb-4">
+                    <div className="text-xs text-gray-500 mb-2">Backend Health Status</div>
+                    <div className="font-mono text-xs space-y-1">
+                      <div className="flex items-center gap-2">
+                        <div className={`w-2 h-2 rounded-full ${backendHealth.redis?.status === 'connected' ? 'bg-emerald-500' : 'bg-red-500'}`}></div>
+                        <span className="text-gray-400">Redis: {backendHealth.redis?.status || 'unknown'}</span>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <div className={`w-2 h-2 rounded-full ${backendHealth.kafka?.status === 'connected' ? 'bg-emerald-500' : 'bg-red-500'}`}></div>
+                        <span className="text-gray-400">Kafka: {backendHealth.kafka?.status || 'unknown'}</span>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <div className={`w-2 h-2 rounded-full ${backendHealth.clickhouse?.status === 'connected' ? 'bg-emerald-500' : 'bg-red-500'}`}></div>
+                        <span className="text-gray-400">ClickHouse: {backendHealth.clickhouse?.status || 'unknown'}</span>
+                      </div>
+                      <div className="text-gray-600 mt-2">Uptime: {backendHealth.uptime || 'N/A'}</div>
+                    </div>
+                  </div>
+                )}
+
+                {/* Analytics Data */}
+                {analytics && (
+                  <div className="bg-black/50 border border-white/5 rounded-lg p-4">
+                    <div className="text-xs text-gray-500 mb-2">Analytics Summary (Last 24h)</div>
+                    <div className="font-mono text-xs space-y-1">
+                      <div className="text-gray-400">Total Incidents: {analytics.totalIncidents || 0}</div>
+                      <div className="text-gray-400">Resolved: {analytics.resolvedIncidents || 0}</div>
+                      <div className="text-gray-400">MTTR: {analytics.mttr ? `${Math.round(analytics.mttr)}s` : 'N/A'}</div>
+                      <div className="text-gray-400">Success Rate: {analytics.autoResolutionRate ? `${Math.round(analytics.autoResolutionRate)}%` : 'N/A'}</div>
+                    </div>
+                  </div>
+                )}
+
+                <div className="mt-4 text-xs text-gray-600">
+                  💡 Tip: Click "Trigger Incident" to simulate a critical incident and watch OpsGuardian auto-heal it in real-time!
+                </div>
+              </div>
+            )}
+          </div>
+        )}
 
         {/* Executive Summary Cards */}
         <div className="grid grid-cols-4 gap-4 mb-8">
