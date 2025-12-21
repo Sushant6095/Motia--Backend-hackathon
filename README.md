@@ -103,11 +103,46 @@ remediation.plan → verify.fix → incident.resolved
 | `GET` | `/system/health` | Check Redis/Kafka/ClickHouse connectivity |
 | `GET` | `/stream/status` | Real-time system status (AI state, workflows) |
 | `GET` | `/analytics/summary` | Incident metrics (MTTR, resolution rate) |
+| `POST` | `/monitoring/target` | Set custom API URL to monitor (NEW) |
 
 ### **Demo & Testing**
 | Method | Endpoint | Description |
 |--------|----------|-------------|
 | `POST` | `/simulate/incident` | Trigger demo incidents (disabled in production) |
+
+---
+
+## 🎯 **Custom API Monitoring**
+
+Monitor any external API in real-time through the dashboard:
+
+```mermaid
+sequenceDiagram
+    participant UI as Dashboard UI
+    participant API as POST /monitoring/target
+    participant State as Motia State
+    participant Cron as Monitor Cron (10s)
+    participant Stream as Dashboard Stream
+    
+    UI->>API: Set target URL
+    API->>State: Store URL
+    API->>UI: Success confirmation
+    
+    loop Every 10 seconds
+        Cron->>State: Read target URL
+        Cron->>External: Fetch URL
+        External->>Cron: Response + latency
+        Cron->>Stream: Push to terminal channel
+        Stream->>UI: Real-time update
+    end
+```
+
+**How to use:**
+1. Open the dashboard
+2. Expand "Backend API Control Panel"
+3. Enter any API URL (e.g., `https://httpbin.org/get`)
+4. Click "Set Target"
+5. Watch real-time monitoring results in the terminal section
 
 ---
 
