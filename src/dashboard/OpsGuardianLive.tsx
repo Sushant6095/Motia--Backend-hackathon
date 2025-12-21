@@ -63,6 +63,7 @@ export default function OpsGuardianLive({
   const [backendHealth, setBackendHealth] = useState<any>(null);
   const [analytics, setAnalytics] = useState<any>(null);
   const [isLoadingAction, setIsLoadingAction] = useState(false);
+  const [customApiUrl, setCustomApiUrl] = useState('');
   const terminalRef = useRef<HTMLDivElement>(null);
 
   // Connect to Motia streams (only if not using mock data)
@@ -342,6 +343,36 @@ export default function OpsGuardianLive({
     }
   };
 
+  const setMonitoringTarget = async () => {
+    if (useMockData || !customApiUrl) return;
+    setIsLoadingAction(true);
+    try {
+      const response = await fetch(`${motiaBaseUrl}/monitoring/target`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url: customApiUrl })
+      });
+      const data = await response.json();
+      console.log('✅ Monitoring target set:', data);
+
+      // Show notification
+      setTerminalLogs(prev => [...prev.slice(-4), {
+        id: Date.now().toString(),
+        message: `🎯 Now monitoring: ${customApiUrl}`,
+        timestamp: new Date().toISOString()
+      }]);
+    } catch (error) {
+      console.error('❌ Failed to set monitoring target:', error);
+      setTerminalLogs(prev => [...prev.slice(-4), {
+        id: Date.now().toString(),
+        message: `❌ Error: Could not set monitoring target`,
+        timestamp: new Date().toISOString()
+      }]);
+    } finally {
+      setIsLoadingAction(false);
+    }
+  };
+
   // Auto-fetch data on mount (if not using mock data)
   useEffect(() => {
     if (!useMockData) {
@@ -390,29 +421,26 @@ export default function OpsGuardianLive({
   return (
     <div className="min-h-screen bg-[#0b0e14] text-gray-300 font-sans">
       {/* Global System Health Bar */}
-      <div className={`w-full px-6 py-4 border-b transition-colors ${
-        systemHealth === 'healthy'
-          ? 'bg-emerald-950/30 border-emerald-900/50'
-          : systemHealth === 'degraded'
+      <div className={`w-full px-6 py-4 border-b transition-colors ${systemHealth === 'healthy'
+        ? 'bg-emerald-950/30 border-emerald-900/50'
+        : systemHealth === 'degraded'
           ? 'bg-amber-950/30 border-amber-900/50'
           : 'bg-red-950/30 border-red-900/50'
-      }`}>
+        }`}>
         <div className="max-w-7xl mx-auto flex items-center justify-between">
           <div className="flex items-center gap-3">
-            <div className={`w-2 h-2 rounded-full ${
-              systemHealth === 'healthy'
-                ? 'bg-emerald-500'
-                : systemHealth === 'degraded'
+            <div className={`w-2 h-2 rounded-full ${systemHealth === 'healthy'
+              ? 'bg-emerald-500'
+              : systemHealth === 'degraded'
                 ? 'bg-amber-500'
                 : 'bg-red-500'
-            }`}></div>
-            <span className={`text-sm font-medium ${
-              systemHealth === 'healthy'
-                ? 'text-emerald-400'
-                : systemHealth === 'degraded'
+              }`}></div>
+            <span className={`text-sm font-medium ${systemHealth === 'healthy'
+              ? 'text-emerald-400'
+              : systemHealth === 'degraded'
                 ? 'text-amber-400'
                 : 'text-red-400'
-            }`}>
+              }`}>
               {getSystemHealthMessage()}
             </span>
           </div>
@@ -527,6 +555,54 @@ export default function OpsGuardianLive({
                     </div>
                   </div>
                 )}
+
+                {/* Custom API Monitoring Section */}
+                <div className="border-t border-white/5 pt-6 mt-6">
+                  <div className="text-xs text-gray-400 mb-3 font-medium">🎯 Monitor Custom API</div>
+                  <div className="flex gap-2">
+                    <input
+                      type="text"
+                      value={customApiUrl}
+                      onChange={(e) => setCustomApiUrl(e.target.value)}
+                      placeholder="https://api.example.com/health"
+                      className="flex-1 px-3 py-2 bg-black/30 border border-white/10 rounded text-gray-300 text-sm focus:outline-none focus:border-emerald-500/50 font-mono"
+                    />
+                    <button
+                      onClick={setMonitoringTarget}
+                      disabled={isLoadingAction || !customApiUrl}
+                      className="px-4 py-2 bg-emerald-500/10 border border-emerald-500/30 rounded hover:bg-emerald-500/20 transition-colors disabled:opacity-50 disabled:cursor-not-allowed text-emerald-400 text-sm font-medium whitespace-nowrap"
+                    >
+                      {isLoadingAction ? 'Setting...' : 'Set Target'}
+                    </button>
+                  </div>
+                  <p className="text-gray-600 text-xs mt-2">
+                    Enter any API URL to monitor. Backend will check it every 10 seconds.
+                  </p>
+                </div>
+
+                {/* Custom API Monitoring Section */}
+                <div className="border-t border-white/5 pt-6 mt-6">
+                  <div className="text-xs text-gray-400 mb-3 font-medium">🎯 Monitor Custom API</div>
+                  <div className="flex gap-2">
+                    <input
+                      type="text"
+                      value={customApiUrl}
+                      onChange={(e) => setCustomApiUrl(e.target.value)}
+                      placeholder="https://api.example.com/health"
+                      className="flex-1 px-3 py-2 bg-black/30 border border-white/10 rounded text-gray-300 text-sm focus:outline-none focus:border-emerald-500/50 font-mono"
+                    />
+                    <button
+                      onClick={setMonitoringTarget}
+                      disabled={isLoadingAction || !customApiUrl}
+                      className="px-4 py-2 bg-emerald-500/10 border border-emerald-500/30 rounded hover:bg-emerald-500/20 transition-colors disabled:opacity-50 disabled:cursor-not-allowed text-emerald-400 text-sm font-medium whitespace-nowrap"
+                    >
+                      {isLoadingAction ? 'Setting...' : 'Set Target'}
+                    </button>
+                  </div>
+                  <p className="text-gray-600 text-xs mt-2">
+                    Enter any API URL to monitor. Backend will check it every 10 seconds.
+                  </p>
+                </div>
 
                 <div className="mt-4 text-xs text-gray-600">
                   💡 Tip: Click "Trigger Incident" to simulate a critical incident and watch OpsGuardian auto-heal it in real-time!
