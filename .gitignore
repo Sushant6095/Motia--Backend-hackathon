@@ -6,3 +6,11 @@ venv
 .mermaid
 dist
 *.pyc
+*.log
+*.env
+*.env.*.local
+*.pem
+
+# Ignore all markdown files except README.md
+*.md
+!README.md
